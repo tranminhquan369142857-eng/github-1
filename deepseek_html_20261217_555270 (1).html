@@ -1,0 +1,885 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<title>Gothic City — PBR Detail</title>
+<style>
+  body{margin:0;overflow:hidden;background:#0a0e18;font-family:monospace}
+  #hud{position:fixed;top:10px;left:10px;color:#9fd4ff;font-size:12px;z-index:10;
+       background:rgba(0,0,0,.55);padding:8px 12px;border-radius:6px;line-height:1.6}
+  #hud b{color:#fff}
+</style>
+</head>
+<body>
+<div id="hud">
+  <b>Gothic City — PBR</b><br>
+  Chuột: xoay · Scroll: zoom · Chuột phải: pan
+</div>
+<script type="importmap">
+{ "imports": {
+  "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+}}
+</script>
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+
+// =========================================================
+// 1) PROCEDURAL TEXTURE GENERATOR (Canvas → CanvasTexture)
+// =========================================================
+function makeCanvas(w, h) {
+  const c = document.createElement('canvas');
+  c.width = w; c.height = h;
+  return { canvas: c, ctx: c.getContext('2d') };
+}
+
+// --- ĐÁ CÓ GRAIN + VẾT NỨT (color + normal + roughness) ---
+function stoneTextures(size = 512) {
+  // COLOR
+  const { canvas: colC, ctx: c } = makeCanvas(size, size);
+  c.fillStyle = '#d8cdb0';
+  c.fillRect(0, 0, size, size);
+  // tạp chất ngẫu nhiên
+  for (let i = 0; i < 9000; i++) {
+    const x = Math.random()*size, y = Math.random()*size;
+    const r = Math.random()*2.2;
+    const v = 200 + Math.random()*55;
+    c.fillStyle = `rgba(${v},${v-15},${v-40},${0.25+Math.random()*0.4})`;
+    c.beginPath(); c.arc(x, y, r, 0, 7); c.fill();
+  }
+  // vết nứt mảnh
+  c.strokeStyle = 'rgba(90,80,60,0.35)';
+  for (let i = 0; i < 40; i++) {
+    c.lineWidth = 0.6 + Math.random()*0.8;
+    c.beginPath();
+    let x = Math.random()*size, y = Math.random()*size;
+    c.moveTo(x, y);
+    for (let s = 0; s < 6; s++) {
+      x += (Math.random()-0.5)*30;
+      y += (Math.random()-0.5)*30;
+      c.lineTo(x, y);
+    }
+    c.stroke();
+  }
+  // rêu nhẹ ở mép (weathering)
+  const grd = c.createRadialGradient(size/2, size, size*0.2, size/2, size, size*0.75);
+  grd.addColorStop(0, 'rgba(0,0,0,0)');
+  grd.addColorStop(1, 'rgba(90,110,60,0.35)');
+  c.fillStyle = grd; c.fillRect(0, 0, size, size);
+
+  // NORMAL (bump map từ noise đơn giản — heightmap)
+  const { canvas: norC, ctx: n } = makeCanvas(size, size);
+  n.fillStyle = '#8080ff'; n.fillRect(0,0,size,size);
+  for (let i = 0; i < 6000; i++) {
+    const x = Math.random()*size, y = Math.random()*size;
+    const v = Math.floor(128 + (Math.random()-0.5)*90);
+    n.fillStyle = `rgba(${v},${v},255,0.4)`;
+    n.fillRect(x, y, 2, 2);
+  }
+
+  // ROUGHNESS (đá nhám nhưng có vết bóng nhẹ)
+  const { canvas: rC, ctx: r } = makeCanvas(size, size);
+  r.fillStyle = '#c0c0c0'; r.fillRect(0,0,size,size);
+  for (let i = 0; i < 4000; i++) {
+    const x = Math.random()*size, y = Math.random()*size;
+    const v = Math.floor(150 + Math.random()*90);
+    r.fillStyle = `rgba(${v},${v},${v},0.35)`;
+    r.fillRect(x, y, 3, 3);
+  }
+
+  const col = new THREE.CanvasTexture(colC);
+  const nor = new THREE.CanvasTexture(norC);
+  const rou = new THREE.CanvasTexture(rC);
+  [col, nor, rou].forEach(t => { t.wrapS = t.wrapT = THREE.RepeatWrapping; });
+  col.colorSpace = THREE.SRGBColorSpace;
+  return { map: col, normalMap: nor, roughnessMap: rou };
+}
+
+// --- MÁI NGÓI XANH (gạch lát chồng) ---
+function roofTileTextures(size = 512) {
+  const { canvas, ctx } = makeCanvas(size, size);
+  ctx.fillStyle = '#1e3d76'; ctx.fillRect(0,0,size,size);
+  const rows = 16, cols = 12;
+  const cw = size/cols, ch = size/rows;
+  for (let r = 0; r < rows; r++) {
+    for (let cIdx = -1; cIdx < cols+1; cIdx++) {
+      const off = (r % 2) * cw/2;
+      const x = cIdx*cw + off, y = r*ch;
+      const shade = 30 + Math.random()*40;
+      const g = ctx.createLinearGradient(x, y, x, y+ch);
+      g.addColorStop(0, `rgb(${30+shade*0.4},${60+shade*0.5},${120+shade})`);
+      g.addColorStop(1, `rgb(${15+shade*0.3},${35+shade*0.4},${85+shade*0.7})`);
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.moveTo(x, y); ctx.lineTo(x+cw, y);
+      ctx.lineTo(x+cw-2, y+ch-2); ctx.lineTo(x+2, y+ch-2);
+      ctx.closePath(); ctx.fill();
+      // viền highlight
+      ctx.strokeStyle = 'rgba(120,170,255,0.35)';
+      ctx.lineWidth = 1; ctx.stroke();
+    }
+  }
+  // tile normal map đơn giản (từ độ sáng)
+  const norC = document.createElement('canvas'); norC.width=norC.height=size;
+  const nctx = norC.getContext('2d');
+  nctx.fillStyle = '#8080ff'; nctx.fillRect(0,0,size,size);
+  for (let r = 0; r < rows; r++) {
+    for (let cIdx = -1; cIdx < cols+1; cIdx++) {
+      const off = (r % 2) * cw/2;
+      const x = cIdx*cw + off, y = r*ch;
+      nctx.fillStyle = '#9090ff';
+      nctx.fillRect(x, y, cw-2, 3);
+      nctx.fillStyle = '#7070ff';
+      nctx.fillRect(x, y+ch-3, cw-2, 3);
+    }
+  }
+  const map = new THREE.CanvasTexture(canvas);
+  const normalMap = new THREE.CanvasTexture(norC);
+  map.wrapS = map.wrapT = normalMap.wrapS = normalMap.wrapT = THREE.RepeatWrapping;
+  map.colorSpace = THREE.SRGBColorSpace;
+  return { map, normalMap };
+}
+
+// --- GẠCH ĐƯỜNG (đá lát granite) ---
+function roadTextures(size = 512) {
+  const { canvas, ctx } = makeCanvas(size, size);
+  ctx.fillStyle = '#bdb096'; ctx.fillRect(0,0,size,size);
+  const rows = 12, cols = 8;
+  const cw = size/cols, ch = size/rows;
+  for (let r = 0; r < rows; r++) {
+    for (let cIdx = 0; cIdx < cols; cIdx++) {
+      const x = cIdx*cw, y = r*ch;
+      const shade = 140 + Math.random()*50;
+      ctx.fillStyle = `rgb(${shade},${shade-10},${shade-30})`;
+      ctx.fillRect(x+1, y+1, cw-2, ch-2);
+      // speckle
+      for (let s = 0; s < 20; s++) {
+        ctx.fillStyle = `rgba(${shade-40},${shade-40},${shade-50},0.4)`;
+        ctx.fillRect(x + Math.random()*cw, y + Math.random()*ch, 1.5, 1.5);
+      }
+      ctx.strokeStyle = 'rgba(70,60,40,0.7)';
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(x, y, cw, ch);
+    }
+  }
+  const map = new THREE.CanvasTexture(canvas);
+  map.wrapS = map.wrapT = THREE.RepeatWrapping;
+  map.colorSpace = THREE.SRGBColorSpace;
+  return { map };
+}
+
+// --- KÍNH GOTHIC CÓ MÀU (stained glass) ---
+function stainedGlassTexture(size = 256) {
+  const { canvas, ctx } = makeCanvas(size, size);
+  ctx.fillStyle = '#0a1a3a'; ctx.fillRect(0,0,size,size);
+  const palette = ['#2a5fc4','#c43a2a','#d4a848','#3a8a6a','#7a4ac4','#d47a2a'];
+  const cols = 6, rows = 10;
+  const cw = size/cols, ch = size/rows;
+  for (let r=0;r<rows;r++) for (let cIdx=0;cIdx<cols;cIdx++) {
+    ctx.fillStyle = palette[Math.floor(Math.random()*palette.length)];
+    ctx.globalAlpha = 0.65 + Math.random()*0.35;
+    ctx.fillRect(cIdx*cw+2, r*ch+2, cw-4, ch-4);
+  }
+  ctx.globalAlpha = 1;
+  // chì đen
+  ctx.strokeStyle = '#0a0a15'; ctx.lineWidth = 3;
+  for (let r=0;r<=rows;r++){ ctx.beginPath(); ctx.moveTo(0,r*ch); ctx.lineTo(size,r*ch); ctx.stroke(); }
+  for (let cIdx=0;cIdx<=cols;cIdx++){ ctx.beginPath(); ctx.moveTo(cIdx*cw,0); ctx.lineTo(cIdx*cw,size); ctx.stroke(); }
+  const t = new THREE.CanvasTexture(canvas);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
+// =========================================================
+// 2) SCENE / RENDERER / ENV
+// =========================================================
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x89bfe8);
+scene.fog = new THREE.FogExp2(0xb8d8f0, 0.006);
+
+const camera = new THREE.PerspectiveCamera(40, innerWidth/innerHeight, 0.1, 800);
+camera.position.set(48, 32, 58);
+
+const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setSize(innerWidth, innerHeight);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.05;
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+document.body.appendChild(renderer.domElement);
+
+// ENV MAP procedural (phản chiếu trên kính & vàng)
+const pmrem = new THREE.PMREMGenerator(renderer);
+scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.target.set(0, 12, 0);
+controls.enableDamping = true;
+controls.dampingFactor = 0.06;
+controls.maxPolarAngle = Math.PI * 0.495;
+controls.minDistance = 20;
+controls.maxDistance = 160;
+
+// =========================================================
+// 3) LIGHT RIG (nắng chiều, sắc nét)
+// =========================================================
+const hemi = new THREE.HemisphereLight(0xcfe6ff, 0x5a5040, 0.6);
+scene.add(hemi);
+
+const sun = new THREE.DirectionalLight(0xfff0d0, 3.2);
+sun.position.set(60, 80, 40);
+sun.castShadow = true;
+sun.shadow.mapSize.set(4096, 4096);
+sun.shadow.camera.left = -70;
+sun.shadow.camera.right = 70;
+sun.shadow.camera.top = 70;
+sun.shadow.camera.bottom = -70;
+sun.shadow.camera.near = 1;
+sun.shadow.camera.far = 250;
+sun.shadow.bias = -0.0004;
+sun.shadow.normalBias = 0.04;
+scene.add(sun);
+
+// sáng ấm phản chiếu từ quảng trường (bounce light giả)
+const bounce = new THREE.DirectionalLight(0xffcf9a, 0.35);
+bounce.position.set(-40, 5, -30);
+scene.add(bounce);
+
+// rim light viền tháp
+const rim = new THREE.DirectionalLight(0x88aaff, 0.5);
+rim.position.set(-30, 50, -60);
+scene.add(rim);
+
+// =========================================================
+// 4) MATERIALS (PBR thật)
+// =========================================================
+const stoneTex = stoneTextures(512);
+stoneTex.map.repeat.set(2, 4);
+stoneTex.normalMap.repeat.set(2, 4);
+stoneTex.roughnessMap.repeat.set(2, 4);
+
+const roofTex = roofTileTextures(512);
+roofTex.map.repeat.set(4, 6);
+roofTex.normalMap.repeat.set(4, 6);
+
+const roadTex = roadTextures(512);
+roadTex.map.repeat.set(6, 6);
+
+const stainedTex = stainedGlassTexture(256);
+
+const M = {
+  stone: new THREE.MeshPhysicalMaterial({
+    map: stoneTex.map,
+    normalMap: stoneTex.normalMap,
+    roughnessMap: stoneTex.roughnessMap,
+    roughness: 0.92, metalness: 0.05,
+    normalScale: new THREE.Vector2(1.2, 1.2),
+    clearcoat: 0.15, clearcoatRoughness: 0.7,
+  }),
+  stoneDark: new THREE.MeshPhysicalMaterial({
+    map: stoneTex.map, normalMap: stoneTex.normalMap,
+    color: 0x9a8a6a, roughness: 0.95, metalness: 0.05,
+    normalScale: new THREE.Vector2(1.5, 1.5),
+  }),
+  roof: new THREE.MeshPhysicalMaterial({
+    map: roofTex.map, normalMap: roofTex.normalMap,
+    roughness: 0.55, metalness: 0.25,
+    clearcoat: 0.6, clearcoatRoughness: 0.35, // mái bóng vì ướt/sơn
+    normalScale: new THREE.Vector2(1.8, 1.8),
+  }),
+  gold: new THREE.MeshPhysicalMaterial({
+    color: 0xd8a848, metalness: 1.0, roughness: 0.22,
+    clearcoat: 0.9, clearcoatRoughness: 0.1,
+    envMapIntensity: 2.5,
+  }),
+  glass: new THREE.MeshPhysicalMaterial({
+    color: 0x88c8ff,
+    metalness: 0.0, roughness: 0.06,
+    transmission: 0.6, thickness: 0.6,
+    ior: 1.52,
+    transparent: true, opacity: 0.92,
+    envMapIntensity: 2.2,
+    clearcoat: 1.0, clearcoatRoughness: 0.02,
+  }),
+  stained: new THREE.MeshPhysicalMaterial({
+    map: stainedTex,
+    emissive: 0xffffff, emissiveMap: stainedTex,
+    emissiveIntensity: 0.55,
+    roughness: 0.15, metalness: 0.1,
+    clearcoat: 0.8, clearcoatRoughness: 0.15,
+    envMapIntensity: 1.8,
+  }),
+  road: new THREE.MeshPhysicalMaterial({
+    map: roadTex.map, roughness: 0.88, metalness: 0.05,
+    normalMap: stoneTex.normalMap,
+    normalScale: new THREE.Vector2(0.6, 0.6),
+    clearcoat: 0.1, clearcoatRoughness: 0.9,
+  }),
+  grass: new THREE.MeshPhysicalMaterial({
+    color: 0x4a7a34, roughness: 1.0, metalness: 0,
+  }),
+  water: new THREE.MeshPhysicalMaterial({
+    color: 0x1a5a8a, roughness: 0.08, metalness: 0.15,
+    transmission: 0.45, thickness: 2.0, ior: 1.33,
+    clearcoat: 1.0, clearcoatRoughness: 0.02,
+    envMapIntensity: 2.0,
+  }),
+  red: new THREE.MeshPhysicalMaterial({
+    color: 0xb02818, roughness: 0.35, metalness: 0.2,
+    clearcoat: 1.0, clearcoatRoughness: 0.08, envMapIntensity: 1.5,
+  }),
+  white: new THREE.MeshPhysicalMaterial({
+    color: 0xf0ead8, roughness: 0.6, metalness: 0.05,
+  }),
+};
+
+// =========================================================
+// 5) HELPERS GEOMETRY
+// =========================================================
+const mk = (geo, mat, x=0,y=0,z=0) => {
+  const m = new THREE.Mesh(geo, mat);
+  m.position.set(x,y,z);
+  m.castShadow = m.receiveShadow = true;
+  return m;
+};
+
+// tạo gờ đá bao quanh hình hộp (để cạnh không phẳng lì)
+function addTrim(group, w, h, d, y, mat) {
+  group.add(mk(new THREE.BoxGeometry(w+0.4, 0.35, d+0.4), mat, 0, y, 0));
+}
+
+// =========================================================
+// 6) GROUND / PLAZA / RIVER
+// =========================================================
+const ground = mk(new THREE.PlaneGeometry(300, 300, 1, 1), M.grass, 0, 0, 0);
+ground.rotation.x = -Math.PI/2;
+scene.add(ground);
+
+const plaza = mk(new THREE.PlaneGeometry(90, 70, 1, 1), M.road, 0, 0.02, 0);
+plaza.rotation.x = -Math.PI/2;
+scene.add(plaza);
+
+const river = mk(new THREE.PlaneGeometry(50, 300, 1, 1), M.water, 62, 0.05, 0);
+river.rotation.x = -Math.PI/2;
+scene.add(river);
+
+// =========================================================
+// 7) GOTHIC TWIN TOWER — chi tiết cao
+// =========================================================
+function gothicTower(x, z) {
+  const g = new THREE.Group();
+  const W = 6;
+
+  // thân tháp chính (đá)
+  g.add(mk(new THREE.BoxGeometry(W, 30, W), M.stone, 0, 15, 0));
+  // trụ góc (buttress) — 4 góc
+  for (let [dx,dz] of [[-1,1],[-1,-1],[1,-1],[1,1]]) {
+    g.add(mk(new THREE.BoxGeometry(1.2, 30, 1.2), M.stoneDark,
+      dx*(W/2 - 0.4), 15, dz*(W/2 - 0.4)));
+  }
+  // vòng gờ đá 4 tầng
+  for (let y of [8, 16, 22, 28]) addTrim(g, W, 30, W, y, M.stoneDark);
+
+  // CỬA SỔ GOTHIC (thực sự có khung + vòm nhọn + kính màu)
+  function gothicWindow(y, side='front') {
+    const win = new THREE.Group();
+    // khung đá
+    win.add(mk(new THREE.BoxGeometry(2.2, 4.2, 0.35), M.stoneDark, 0, 0, 0));
+    // kính màu
+    const pane = mk(new THREE.PlaneGeometry(1.6, 3.4), M.stained, 0, -0.1, 0.2);
+    win.add(pane);
+    // vòm nhọn (2 cạnh chéo tạo pointed arch)
+    const archL = mk(new THREE.BoxGeometry(1.1, 0.25, 0.4), M.stoneDark, -0.5, 2.2, 0);
+    archL.rotation.z = Math.PI/4;
+    win.add(archL);
+    const archR = mk(new THREE.BoxGeometry(1.1, 0.25, 0.4), M.stoneDark, 0.5, 2.2, 0);
+    archR.rotation.z = -Math.PI/4;
+    win.add(archR);
+    // tracery (2 thanh chéo trong kính)
+    const t1 = mk(new THREE.BoxGeometry(0.12, 3.2, 0.28), M.stoneDark, 0, -0.1, 0.25);
+    win.add(t1);
+    const t2 = mk(new THREE.BoxGeometry(0.12, 3.2, 0.28), M.stoneDark, 0, -0.1, 0.25);
+    t2.rotation.z = Math.PI/2; win.add(t2);
+    win.position.set(0, y, W/2 + 0.22);
+    return win;
+  }
+
+  // cửa sổ 3 tầng mặt trước
+  for (let y of [6, 12.5, 19]) g.add(gothicWindow(y));
+  // mặt bên
+  for (let y of [6, 12.5, 19]) {
+    const w1 = gothicWindow(y); w1.rotation.y = Math.PI/2; w1.position.set(W/2+0.22, y, 0); g.add(w1);
+    const w2 = gothicWindow(y); w2.rotation.y = -Math.PI/2; w2.position.set(-W/2-0.22, y, 0); g.add(w2);
+  }
+
+  // MẶT ĐỒNG HỒ (chi tiết: viền vàng + mặt trắng + 12 vạch + 2 kim)
+  const clockGroup = new THREE.Group();
+  // viền ngoài
+  const rimRing = mk(new THREE.TorusGeometry(1.7, 0.22, 12, 48), M.gold, 0, 0, 0);
+  clockGroup.add(rimRing);
+  // mặt
+  const face = mk(new THREE.CylinderGeometry(1.55, 1.55, 0.2, 48), M.white, 0, 0, -0.1);
+  face.rotation.x = Math.PI/2;
+  clockGroup.add(face);
+  // 12 vạch giờ
+  for (let i = 0; i < 12; i++) {
+    const a = (i/12) * Math.PI*2;
+    const tick = mk(new THREE.BoxGeometry(0.12, 0.35, 0.22), M.gold,
+      Math.sin(a)*1.35, Math.cos(a)*1.35, 0.02);
+    tick.rotation.z = -a;
+    clockGroup.add(tick);
+  }
+  // kim giờ + phút
+  const hourHand = mk(new THREE.BoxGeometry(0.14, 0.9, 0.1), M.gold, 0, 0.35, 0.08);
+  clockGroup.add(hourHand);
+  const minHand = mk(new THREE.BoxGeometry(0.1, 1.35, 0.1), M.gold, 0.3, 0.25, 0.1);
+  minHand.rotation.z = -Math.PI/3;
+  clockGroup.add(minHand);
+  clockGroup.position.set(0, 25, W/2 + 0.4);
+  g.add(clockGroup);
+
+  // ban công + lan can quanh mặt đồng hồ
+  const balc = mk(new THREE.BoxGeometry(W+0.8, 0.3, 1.0), M.stoneDark, 0, 22.5, W/2+0.4);
+  g.add(balc);
+  for (let i = -2; i <= 2; i++) {
+    g.add(mk(new THREE.CylinderGeometry(0.08,0.08,0.9,6), M.stoneDark, i*1.2, 23.1, W/2+0.85));
+  }
+
+  // CHÓP NHỌN CHÍNH (mái ngói xanh, có gờ đá)
+  const spireBase = mk(new THREE.BoxGeometry(W+0.8, 0.6, W+0.8), M.stoneDark, 0, 30.3, 0);
+  g.add(spireBase);
+  const spire = mk(new THREE.ConeGeometry(W*0.68, 16, 8), M.roof, 0, 38.3, 0);
+  g.add(spire);
+  // gờ trang trí giữa chóp
+  for (let y = 32; y < 46; y += 2.5) {
+    const r = (46 - y) / 16 * (W*0.65);
+    if (r < 0.3) continue;
+    const ring = mk(new THREE.TorusGeometry(r, 0.12, 6, 16), M.gold, 0, y, 0);
+    ring.rotation.x = Math.PI/2;
+    g.add(ring);
+  }
+  // 4 chóp con góc
+  for (let [dx,dz] of [[-1,-1],[-1,1],[1,-1],[1,1]]) {
+    const miniSpire = mk(new THREE.ConeGeometry(1.2, 6, 6), M.roof, dx*(W/2-0.6), 33.3, dz*(W/2-0.6));
+    g.add(miniSpire);
+    g.add(mk(new THREE.CylinderGeometry(0.05,0.05,1.5,4), M.gold,
+      dx*(W/2-0.6), 37, dz*(W/2-0.6)));
+  }
+  // cây thánh giá trên đỉnh
+  g.add(mk(new THREE.CylinderGeometry(0.08,0.08,3,6), M.gold, 0, 48, 0));
+  g.add(mk(new THREE.BoxGeometry(1.2,0.15,0.15), M.gold, 0, 48.5, 0));
+
+  g.position.set(x, 0, z);
+  return g;
+}
+
+// =========================================================
+// 8) CATHEDRAL BODY (giữa 2 tháp)
+// =========================================================
+function cathedral() {
+  const g = new THREE.Group();
+
+  // thân chính
+  g.add(mk(new THREE.BoxGeometry(18, 18, 14), M.stone, 0, 9, 0));
+  // trụ
+  for (let dx of [-9, 9]) {
+    g.add(mk(new THREE.BoxGeometry(1.2, 18, 14.5), M.stoneDark, dx, 9, 0));
+  }
+  // gờ
+  for (let y of [6, 12, 17.5]) addTrim(g, 18, 18, 14, y, M.stoneDark);
+
+  // cửa sổ hoa hồng (rose window)
+  const roseG = new THREE.Group();
+  const roseFrame = mk(new THREE.TorusGeometry(3, 0.35, 12, 48), M.gold, 0, 0, 0);
+  roseG.add(roseFrame);
+  const roseGlass = mk(new THREE.CircleGeometry(2.8, 48), M.stained, 0, 0, 0.05);
+  roseG.add(roseGlass);
+  // 12 nan hoa
+  for (let i = 0; i < 12; i++) {
+    const a = (i/12) * Math.PI*2;
+    const spoke = mk(new THREE.BoxGeometry(0.15, 2.8, 0.15), M.stoneDark, 0, 0, 0.15);
+    spoke.rotation.z = a;
+    roseG.add(spoke);
+  }
+  roseG.position.set(0, 12, 7.2);
+  g.add(roseG);
+
+  // mái dốc (gable roof)
+  const roofGeo = new THREE.CylinderGeometry(0.1, 11.5, 11, 4);
+  const roof = mk(roofGeo, M.roof, 0, 24, 0);
+  roof.rotation.y = Math.PI/4;
+  g.add(roof);
+
+  // cổng vòm chính + cửa gỗ
+  g.add(mk(new THREE.BoxGeometry(5, 8, 0.6), M.stoneDark, 0, 4, 7.2));
+  const arch = mk(new THREE.CylinderGeometry(2.6, 2.6, 0.6, 24, 1, false, 0, Math.PI),
+    M.stoneDark, 0, 8, 7.2);
+  g.add(arch);
+  // cửa gỗ (vật liệu nâu đậm)
+  const doorMat = new THREE.MeshPhysicalMaterial({
+    color: 0x4a2818, roughness: 0.75, metalness: 0.1,
+    clearcoat: 0.3, clearcoatRoughness: 0.7,
+  });
+  const door = mk(new THREE.BoxGeometry(3.8, 6.5, 0.4), doorMat, 0, 3.25, 7.5);
+  g.add(door);
+  // đinh gỗ
+  for (let y = 1; y < 6; y += 1.5) {
+    for (let x = -1.5; x <= 1.5; x += 0.8) {
+      g.add(mk(new THREE.SphereGeometry(0.06,6,6), M.gold, x, y, 7.72));
+    }
+  }
+
+  // 4 cửa sổ 2 bên
+  for (let dx of [-6.5, -3.5, 3.5, 6.5]) {
+    const win = new THREE.Group();
+    win.add(mk(new THREE.BoxGeometry(1.2, 4, 0.3), M.stoneDark, 0, 0, 0));
+    win.add(mk(new THREE.PlaneGeometry(0.9, 3.4), M.stained, 0, 0, 0.16));
+    win.position.set(dx, 11, 7.15);
+    g.add(win);
+  }
+
+  return g;
+}
+
+// =========================================================
+// 9) TOWN HOUSES (chi tiết hơn: ban công, hoa, mái ngói)
+// =========================================================
+function townHouse(x, z, rot=0, h=10, w=8, d=9) {
+  const g = new THREE.Group();
+  // tường
+  g.add(mk(new THREE.BoxGeometry(w, h, d), M.stone, 0, h/2, 0));
+  // góc
+  for (let [dx,dz] of [[-1,-1],[-1,1],[1,-1],[1,1]]) {
+    g.add(mk(new THREE.BoxGeometry(0.6, h, 0.6), M.stoneDark, dx*(w/2-0.3), h/2, dz*(d/2-0.3)));
+  }
+  // mái
+  const roof = mk(new THREE.ConeGeometry(Math.max(w,d)*0.78, 4.5, 4), M.roof, 0, h+2.25, 0);
+  roof.rotation.y = Math.PI/4;
+  g.add(roof);
+  // mái ống khói
+  g.add(mk(new THREE.BoxGeometry(0.8, 2, 0.8), M.stoneDark, w*0.25, h+3.5, d*0.15));
+
+  // cửa sổ nhiều tầng
+  for (let fy = 2.5; fy < h-1; fy += 3) {
+    for (let fx = -w/3; fx <= w/3; fx += w/3) {
+      g.add(mk(new THREE.BoxGeometry(1.1, 1.8, 0.2), M.stoneDark, fx, fy, d/2+0.15));
+      const pane = mk(new THREE.PlaneGeometry(0.8, 1.4), M.stained, fx, fy, d/2+0.28);
+      g.add(pane);
+      // khung ngang dọc
+      g.add(mk(new THREE.BoxGeometry(0.08, 1.5, 0.22), M.stoneDark, fx, fy, d/2+0.3));
+      g.add(mk(new THREE.BoxGeometry(0.85, 0.08, 0.22), M.stoneDark, fx, fy, d/2+0.3));
+    }
+  }
+
+  // ban công tầng 2
+  g.add(mk(new THREE.BoxGeometry(w*0.9, 0.25, 1.0), M.stoneDark, 0, 4.5, d/2+0.5));
+  // lan can
+  for (let i = -3; i <= 3; i++) {
+    g.add(mk(new THREE.CylinderGeometry(0.06,0.06,0.9,6), M.stoneDark, i*w/7, 5.1, d/2+0.95));
+  }
+  g.add(mk(new THREE.BoxGeometry(w*0.9, 0.15, 0.15), M.stoneDark, 0, 5.6, d/2+0.95));
+  // cụm hoa trên ban công (sphere xanh + điểm hồng)
+  for (let i = -3; i <= 3; i++) {
+    const foliage = mk(new THREE.SphereGeometry(0.35, 8, 8), M.grass, i*w/7, 5.85, d/2+0.95);
+    g.add(foliage);
+    for (let k = 0; k < 3; k++) {
+      g.add(mk(new THREE.SphereGeometry(0.1, 4, 4),
+        new THREE.MeshPhysicalMaterial({color: k%2 ? 0xff88aa : 0xffdd66, roughness: 0.4}),
+        i*w/7 + (Math.random()-0.5)*0.3, 5.95, d/2+0.95 + (Math.random()-0.5)*0.3));
+    }
+  }
+
+  g.position.set(x, 0, z);
+  g.rotation.y = rot;
+  return g;
+}
+
+// =========================================================
+// 10) CẦU VÒM ĐÁ CHI TIẾT
+// =========================================================
+function stoneBridge(x, z, len=26, w=7) {
+  const g = new THREE.Group();
+  // mặt cầu
+  g.add(mk(new THREE.BoxGeometry(len, 0.8, w), M.stone, 0, 3, 0));
+  // lan can 2 bên
+  for (let dz of [-1, 1]) {
+    g.add(mk(new THREE.BoxGeometry(len, 0.9, 0.35), M.stoneDark, 0, 3.85, dz*(w/2-0.2)));
+    // trụ lan can nhỏ
+    for (let i = -len/2 + 1; i <= len/2 - 1; i += 2) {
+      g.add(mk(new THREE.BoxGeometry(0.4, 1.1, 0.4), M.stoneDark, i, 4.15, dz*(w/2-0.2)));
+    }
+  }
+  // vòm cầu (semicircle) — dựng bằng đoạn hộp xoay
+  const archSeg = 16;
+  const archR = w/2 - 0.5;
+  for (let i = 0; i < archSeg; i++) {
+    const a = (i/archSeg) * Math.PI;
+    const bx = Math.cos(a) * archR;
+    const by = -Math.sin(a) * archR * 0.6;
+    const seg = mk(new THREE.BoxGeometry(archR * Math.PI / archSeg * 1.15, 0.5, w*0.85), M.stoneDark, bx, 3 + by, 0);
+    seg.rotation.z = a - Math.PI/2;
+    g.add(seg);
+  }
+  // trụ chống 2 đầu
+  for (let dx of [-len/2+1, len/2-1]) {
+    g.add(mk(new THREE.BoxGeometry(2, 6, w+0.8), M.stoneDark, dx, 1, 0));
+    g.add(mk(new THREE.BoxGeometry(2.6, 0.4, w+1.2), M.stoneDark, dx, 4, 0));
+  }
+  g.position.set(x, 0, z);
+  return g;
+}
+
+// =========================================================
+// 11) RED BUS (chi tiết: kính trong, đèn, biển số)
+// =========================================================
+function redBus(x, z) {
+  const g = new THREE.Group();
+  // tầng 1
+  g.add(mk(new THREE.BoxGeometry(3.2, 2.4, 9), M.red, 0, 1.7, 0));
+  // tầng 2
+  g.add(mk(new THREE.BoxGeometry(3.0, 1.1, 8.8), M.red, 0, 3.45, 0));
+  // mái cong (hộp dẹt + ellipse)
+  g.add(mk(new THREE.BoxGeometry(2.85, 0.5, 8.6), M.white, 0, 4.1, 0));
+  // cửa sổ tầng 2 (kính)
+  for (let tz = -3.5; tz <= 3.5; tz += 1.4) {
+    g.add(mk(new THREE.BoxGeometry(3.08, 0.7, 1.2), M.glass, 0, 3.5, tz));
+  }
+  // cửa sổ tầng 1
+  for (let tz = -3.5; tz <= 3.5; tz += 2) {
+    g.add(mk(new THREE.BoxGeometry(3.28, 0.9, 1.6), M.glass, 0, 1.95, tz));
+  }
+  // đèn trước
+  for (let dx of [-0.9, 0.9]) {
+    g.add(mk(new THREE.SphereGeometry(0.25, 12, 12),
+      new THREE.MeshPhysicalMaterial({color:0xfff0b0, emissive:0xffdd88, emissiveIntensity:2.5,
+        roughness:0.2, metalness:0.4}), dx, 1.6, -4.55));
+  }
+  // đèn sau
+  for (let dx of [-0.9, 0.9]) {
+    g.add(mk(new THREE.SphereGeometry(0.2, 12, 12),
+      new THREE.MeshPhysicalMaterial({color:0xff3020, emissive:0xff2020, emissiveIntensity:2.5,
+        roughness:0.2}), dx, 1.6, 4.55));
+  }
+  // bánh (lốp + mâm vàng)
+  for (let [bx,bz] of [[-1.6,-2.8],[1.6,-2.8],[-1.6,2.8],[1.6,2.8]]) {
+    const tire = mk(new THREE.CylinderGeometry(0.55, 0.55, 0.4, 20),
+      new THREE.MeshPhysicalMaterial({color:0x0a0a0a, roughness:0.9}), bx, 0.55, bz);
+    tire.rotation.z = Math.PI/2;
+    g.add(tire);
+    const rim = mk(new THREE.CylinderGeometry(0.32, 0.32, 0.42, 20), M.gold, bx, 0.55, bz);
+    rim.rotation.z = Math.PI/2;
+    g.add(rim);
+    const hub = mk(new THREE.CylinderGeometry(0.1, 0.1, 0.45, 12), M.stoneDark, bx, 0.55, bz);
+    hub.rotation.z = Math.PI/2;
+    g.add(hub);
+  }
+  g.position.set(x, 0, z);
+  return g;
+}
+
+// =========================================================
+// 12) CÂY XANH CHI TIẾT
+// =========================================================
+function tree(x, z, scale=1) {
+  const g = new THREE.Group();
+  // thân
+  g.add(mk(new THREE.CylinderGeometry(0.25, 0.4, 2.6, 8),
+    new THREE.MeshPhysicalMaterial({color:0x4a3020, roughness:0.95}), 0, 1.3, 0));
+  // tán: 3 khối sphere chồng
+  const leafMat = new THREE.MeshPhysicalMaterial({color:0x3a6a28, roughness:0.85,
+    clearcoat:0.15, clearcoatRoughness:0.8});
+  for (let i = 0; i < 4; i++) {
+    g.add(mk(new THREE.SphereGeometry(1.2 + Math.random()*0.4, 10, 10), leafMat,
+      (Math.random()-0.5)*0.6, 3.2 + i*0.6, (Math.random()-0.5)*0.6));
+  }
+  g.scale.setScalar(scale);
+  g.position.set(x, 0, z);
+  return g;
+}
+
+// =========================================================
+// 13) ĐÈN ĐƯỜNG (chi tiết)
+// =========================================================
+function streetLamp(x, z) {
+  const g = new THREE.Group();
+  const ironMat = new THREE.MeshPhysicalMaterial({color:0x1a1a1a, roughness:0.6,
+    metalness:0.85, clearcoat:0.4, clearcoatRoughness:0.4});
+  // chân đế
+  g.add(mk(new THREE.CylinderGeometry(0.35, 0.5, 0.5, 8), ironMat, 0, 0.25, 0));
+  // thân
+  g.add(mk(new THREE.CylinderGeometry(0.14, 0.2, 6, 8), ironMat, 0, 3.5, 0));
+  // đỉnh
+  g.add(mk(new THREE.CylinderGeometry(0.3, 0.15, 0.5, 8), ironMat, 0, 6.75, 0));
+  // lồng đèn (khung)
+  const cage = mk(new THREE.CylinderGeometry(0.4, 0.5, 1.0, 6, 1, true),
+    new THREE.MeshPhysicalMaterial({
+      color:0xffe8a0, emissive:0xffdd88, emissiveIntensity:2.0,
+      roughness:0.3, transparent:true, opacity:0.6
+    }), 0, 7.5, 0);
+  g.add(cage);
+  // chóp
+  g.add(mk(new THREE.ConeGeometry(0.55, 0.6, 6), ironMat, 0, 8.3, 0));
+  g.position.set(x, 0, z);
+  return g;
+}
+
+// =========================================================
+// 14) LẮP RÁP THÀNH PHỐ
+// =========================================================
+scene.add(cathedral());
+scene.add(gothicTower(-6.5, 9));
+scene.add(gothicTower( 6.5, 9));
+
+// nhà phố 2 bên (8 nhà)
+for (let i = 0; i < 4; i++) {
+  scene.add(townHouse(-30, -8 - i*12, Math.PI/2, 10 + (i%2)*2, 8, 10));
+  scene.add(townHouse( 30, -8 - i*12, -Math.PI/2, 9 + (i%2)*2, 8, 10));
+}
+// dãy nhà phía trước đối diện
+for (let i = -1; i <= 1; i++) {
+  scene.add(townHouse(i*12, -40, 0, 11, 10, 8));
+}
+
+// cầu
+scene.add(stoneBridge(46, -4, 30, 8));
+
+// xe bus
+scene.add(redBus(0, -14));
+
+// 8 đèn đường dọc đại lộ
+for (let z = -50; z <= 5; z += 10) {
+  scene.add(streetLamp(-12, z));
+  scene.add(streetLamp( 12, z));
+}
+
+// cây
+const treePositions = [
+  [-42, 10, 1.2], [-42, 30, 1], [42, 20, 1.1], [42, -20, 1],
+  [-25, -55, 1.3], [25, -55, 1.2], [-55, -10, 1], [55, -10, 1.1],
+  [-20, 25, 0.9], [20, 25, 1], [-15, -30, 1], [15, -30, 1]
+];
+treePositions.forEach(([x,z,s]) => scene.add(tree(x, z, s)));
+
+// hàng cây nhỏ sát đại lộ
+for (let z = -50; z <= 0; z += 8) {
+  scene.add(tree(-17, z, 0.75));
+  scene.add(tree( 17, z, 0.75));
+}
+
+// =========================================================
+// 15) NÚI XA (displaced, có màu tuyết đỉnh)
+// =========================================================
+function mountain(x, z, r, h) {
+  const geo = new THREE.ConeGeometry(r, h, 8, 4);
+  const pos = geo.attributes.position;
+  for (let i = 0; i < pos.count; i++) {
+    const y = pos.getY(i);
+    const noise = (Math.random()-0.5) * r * 0.15;
+    pos.setX(i, pos.getX(i) + noise);
+    pos.setZ(i, pos.getZ(i) + noise);
+  }
+  geo.computeVertexNormals();
+  const mat = new THREE.MeshPhysicalMaterial({
+    color: 0x3a4a6a, roughness: 0.95, metalness: 0.05,
+    vertexColors: false,
+  });
+  const m = new THREE.Mesh(geo, mat);
+  m.position.set(x, h/2 - 2, z);
+  m.castShadow = false; m.receiveShadow = false;
+  return m;
+}
+
+// dãy núi phía sau
+for (let i = 0; i < 16; i++) {
+  scene.add(mountain(-200 + i*28, -160 - Math.random()*40,
+    18 + Math.random()*15, 30 + Math.random()*30));
+}
+
+// =========================================================
+// 16) MÂY (volume giả bằng sphere trắng viền sáng)
+// =========================================================
+const cloudMat = new THREE.MeshPhysicalMaterial({
+  color:0xffffff, roughness:1.0, metalness:0,
+  transparent:true, opacity:0.85,
+  emissive:0xffffff, emissiveIntensity:0.15,
+});
+for (let i = 0; i < 14; i++) {
+  const cx = -140 + Math.random()*280;
+  const cy = 65 + Math.random()*25;
+  const cz = -120 - Math.random()*60;
+  for (let k = 0; k < 5; k++) {
+    const s = mk(new THREE.SphereGeometry(6 + Math.random()*5, 10, 10), cloudMat,
+      cx + (Math.random()-0.5)*22, cy + (Math.random()-0.5)*4, cz + (Math.random()-0.5)*12);
+    scene.add(s);
+  }
+}
+
+// =========================================================
+// 17) KINH KHÍ CẦU (balloon)
+// =========================================================
+function airship(x, y, z) {
+  const g = new THREE.Group();
+  const balloon = mk(new THREE.SphereGeometry(4, 20, 16),
+    new THREE.MeshPhysicalMaterial({
+      color:0xe8e0d0, roughness:0.7, metalness:0.15,
+      clearcoat:0.3, clearcoatRoughness:0.5
+    }), 0, 0, 0);
+  balloon.scale.set(1.4, 0.9, 0.9);
+  g.add(balloon);
+  // dây treo
+  for (let dx of [-1, 1]) for (let dz of [-1, 1]) {
+    g.add(mk(new THREE.CylinderGeometry(0.05, 0.05, 3, 4),
+      new THREE.MeshPhysicalMaterial({color:0x3a2818, roughness:0.9}), dx*1.5, -3, dz*0.8));
+  }
+  // gondola
+  g.add(mk(new THREE.BoxGeometry(2.5, 0.8, 1.5), M.stoneDark, 0, -4.6, 0));
+  g.position.set(x, y, z);
+  return g;
+}
+scene.add(airship(-40, 45, -70));
+scene.add(airship(60, 55, -100));
+
+// =========================================================
+// 18) POST-PROCESSING (bloom nhẹ cho kính, đèn, vàng)
+// =========================================================
+const composer = new EffectComposer(renderer);
+composer.addPass(new RenderPass(scene, camera));
+const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight),
+  0.55, 0.5, 0.85);
+composer.addPass(bloom);
+composer.addPass(new OutputPass());
+
+// =========================================================
+// 19) ANIMATION + RESIZE
+// =========================================================
+const clock = new THREE.Clock();
+
+addEventListener('resize', () => {
+  camera.aspect = innerWidth/innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+  composer.setSize(innerWidth, innerHeight);
+});
+
+function animate() {
+  requestAnimationFrame(animate);
+  const t = clock.getElapsedTime();
+  // sông gợn sóng nhẹ
+  river.material.opacity = 0.95;
+  river.position.y = 0.05 + Math.sin(t*0.5)*0.02;
+  // đèn pha bus sáng nhấp nháy rất nhẹ
+  controls.update();
+  composer.render();
+}
+animate();
+</script>
+</body>
+</html>
