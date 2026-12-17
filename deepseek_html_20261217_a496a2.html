@@ -1,0 +1,836 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Harbor City 3D — Lắp ráp</title>
+<style>
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%;overflow:hidden;background:#0b1220;
+    font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;color:#e8f0ff}
+  #app{position:fixed;inset:0}
+  #panel{position:fixed;top:12px;left:12px;width:260px;max-height:calc(100vh - 24px);
+    overflow:auto;background:rgba(10,18,32,.82);backdrop-filter:blur(10px);
+    border:1px solid rgba(120,170,255,.25);border-radius:14px;padding:12px;
+    box-shadow:0 10px 30px rgba(0,0,0,.45);font-size:13px;z-index:10}
+  #panel h3{margin:0 0 8px;font-size:14px;color:#9fd4ff;letter-spacing:.3px}
+  .sec{border-top:1px solid rgba(120,170,255,.18);padding-top:10px;margin-top:10px}
+  .sec:first-of-type{border-top:none;padding-top:0;margin-top:0}
+  button{width:100%;margin:4px 0;padding:8px 10px;border-radius:10px;cursor:pointer;
+    border:1px solid rgba(120,170,255,.35);background:rgba(40,80,140,.45);
+    color:#eaf3ff;font-size:12.5px;transition:.15s}
+  button:hover{background:rgba(70,130,220,.6);transform:translateY(-1px)}
+  button.primary{background:linear-gradient(135deg,#2a6fd6,#1c4a9a);border-color:#6aa8ff}
+  button.warn{background:rgba(150,50,50,.5);border-color:rgba(255,120,120,.4)}
+  .grid{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+  .grid button{margin:0}
+  label{display:block;margin:8px 0 3px;font-size:11.5px;color:#9fb8d8}
+  input[type=range]{width:100%;accent-color:#5aa0ff}
+  .mats{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+  .mat{height:34px;border-radius:9px;cursor:pointer;border:2px solid transparent;
+    transition:.15s;position:relative}
+  .mat:hover{transform:scale(1.05)}
+  .mat.active{border-color:#9fd4ff;box-shadow:0 0 0 2px rgba(159,212,255,.3)}
+  .mat span{position:absolute;bottom:2px;left:4px;font-size:9px;color:#fff;
+    text-shadow:0 1px 2px #000}
+  #hud{position:fixed;top:12px;right:12px;background:rgba(10,18,32,.75);
+    padding:8px 12px;border-radius:10px;font-size:12px;color:#9fd4ff;z-index:10;
+    border:1px solid rgba(120,170,255,.2)}
+  #toast{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);
+    background:rgba(10,18,32,.9);padding:9px 16px;border-radius:10px;
+    font-size:12.5px;color:#bfe0ff;border:1px solid rgba(120,170,255,.3);
+    opacity:0;transition:.3s;z-index:20;pointer-events:none}
+  #toast.show{opacity:1}
+  .hint{font-size:11px;color:#7f97b8;line-height:1.5;margin-top:6px}
+</style>
+</head>
+<body>
+<div id="app"></div>
+
+<div id="panel">
+  <h3>⚙️ LẮP RÁP THÀNH PHỐ</h3>
+
+  <div class="sec">
+    <button class="primary" id="btnAuto">🏰 Tự dựng thành phố (như ảnh)</button>
+    <button class="warn" id="btnReset">🗑️ Xóa hết / Reset</button>
+  </div>
+
+  <div class="sec">
+    <label>1. Thêm khối kiến trúc</label>
+    <div class="grid">
+      <button data-build="tower">Tháp trung tâm</button>
+      <button data-build="palace">Cung điện</button>
+      <button data-build="bridge">Cầu vòm</button>
+      <button data-build="fort">Pháo đài</button>
+      <button data-build="house">Nhà phố</button>
+      <button data-build="fountain">Đài phun</button>
+      <button data-build="boat">Thuyền</button>
+      <button data-build="tree">Cây xanh</button>
+      <button data-build="airship">Khí cầu</button>
+      <button data-build="pier">Bến cảng</button>
+    </div>
+    <div class="hint">Bấm để đặt khối vào vị trí trống ngẫu nhiên gần trung tâm. Sau đó click vào khối để xoay/xóa.</div>
+  </div>
+
+  <div class="sec">
+    <label>2. Phủ chất liệu (cho khối đang chọn)</label>
+    <div class="mats" id="mats">
+      <div class="mat active" data-mat="stone" style="background:#d8cdb0"><span>Đá cổ</span></div>
+      <div class="mat" data-mat="white" style="background:#f2ede0"><span>Đá trắng</span></div>
+      <div class="mat" data-mat="roof" style="background:#2a4d8f"><span>Mái xanh</span></div>
+      <div class="mat" data-mat="gold" style="background:#d8a848"><span>Vàng</span></div>
+      <div class="mat" data-mat="wood" style="background:#6a4028"><span>Gỗ</span></div>
+      <div class="mat" data-mat="glass" style="background:#8ed0ff"><span>Kính</span></div>
+    </div>
+    <div class="hint">Chọn khối bằng cách click vào nó, rồi chọn màu ở trên.</div>
+  </div>
+
+  <div class="sec">
+    <label>3. Ánh sáng & Bóng đổ</label>
+    <label>Góc nắng: <b id="sunVal">45°</b></label>
+    <input type="range" id="sunAngle" min="0" max="360" value="45">
+    <label>Cường độ nắng: <b id="sunIntVal">3.2</b></label>
+    <input type="range" id="sunInt" min="0.5" max="6" step="0.1" value="3.2">
+    <label>Độ bóng nước: <b id="waterVal">0.08</b></label>
+    <input type="range" id="waterRough" min="0.02" max="0.6" step="0.01" value="0.08">
+    <label>Sương mù: <b id="fogVal">0.006</b></label>
+    <input type="range" id="fogValR" min="0" max="0.02" step="0.001" value="0.006">
+  </div>
+</div>
+
+<div id="hud">Chuột: xoay · Scroll: zoom · Chuột phải: pan</div>
+<div id="toast"></div>
+
+<script type="importmap">
+{ "imports": {
+  "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+}}
+</script>
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+
+// ================= SETUP =================
+const container = document.getElementById('app');
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x89bfe8);
+scene.fog = new THREE.FogExp2(0xb8d8f0, 0.006);
+
+const camera = new THREE.PerspectiveCamera(42, innerWidth/innerHeight, 0.1, 900);
+camera.position.set(55, 42, 75);
+
+const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference:'high-performance' });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setSize(innerWidth, innerHeight);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.05;
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+container.appendChild(renderer.domElement);
+
+const pmrem = new THREE.PMREMGenerator(renderer);
+scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.target.set(0, 14, 0);
+controls.enableDamping = true;
+controls.dampingFactor = 0.06;
+controls.maxPolarAngle = Math.PI * 0.49;
+controls.minDistance = 15;
+controls.maxDistance = 220;
+
+// ================= LIGHT =================
+const hemi = new THREE.HemisphereLight(0xcfe6ff, 0x5a5040, 0.7);
+scene.add(hemi);
+
+const sun = new THREE.DirectionalLight(0xfff0d0, 3.2);
+sun.position.set(60, 80, 40);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+sun.shadow.camera.left = -90; sun.shadow.camera.right = 90;
+sun.shadow.camera.top = 90; sun.shadow.camera.bottom = -90;
+sun.shadow.camera.near = 1; sun.shadow.camera.far = 280;
+sun.shadow.bias = -0.0005;
+sun.shadow.normalBias = 0.04;
+scene.add(sun);
+
+const bounce = new THREE.DirectionalLight(0xffcf9a, 0.35);
+bounce.position.set(-40, 5, -30);
+scene.add(bounce);
+
+const rim = new THREE.DirectionalLight(0x88aaff, 0.5);
+rim.position.set(-30, 50, -60);
+scene.add(rim);
+
+// ================= PROCEDURAL TEXTURES =================
+function canvasTex(w, h, draw, repeat = [1,1]) {
+  const c = document.createElement('canvas');
+  c.width = w; c.height = h;
+  draw(c.getContext('2d'), w, h);
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.repeat.set(repeat[0], repeat[1]);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 8;
+  return t;
+}
+
+const stoneMap = canvasTex(512, 512, (ctx, w, h) => {
+  ctx.fillStyle = '#d8cdb0'; ctx.fillRect(0,0,w,h);
+  for (let i=0;i<9000;i++){
+    const v = 195+Math.random()*55;
+    ctx.fillStyle = `rgba(${v},${v-14},${v-38},${0.25+Math.random()*0.4})`;
+    ctx.beginPath(); ctx.arc(Math.random()*w, Math.random()*h, Math.random()*2.2, 0, 7); ctx.fill();
+  }
+  ctx.strokeStyle = 'rgba(90,80,60,0.32)';
+  for (let i=0;i<36;i++){
+    ctx.lineWidth = 0.6+Math.random()*0.8;
+    ctx.beginPath();
+    let x = Math.random()*w, y = Math.random()*h;
+    ctx.moveTo(x,y);
+    for (let s=0;s<6;s++){ x+=(Math.random()-0.5)*32; y+=(Math.random()-0.5)*32; ctx.lineTo(x,y); }
+    ctx.stroke();
+  }
+  const g = ctx.createLinearGradient(0, h*0.7, 0, h);
+  g.addColorStop(0,'rgba(0,0,0,0)'); g.addColorStop(1,'rgba(90,110,60,0.3)');
+  ctx.fillStyle = g; ctx.fillRect(0,0,w,h);
+}, [2,3]);
+
+const roofMap = canvasTex(512, 512, (ctx, w, h) => {
+  ctx.fillStyle = '#1e3d76'; ctx.fillRect(0,0,w,h);
+  const rows=18, cols=12, cw=w/cols, ch=h/rows;
+  for (let r=0;r<rows;r++){
+    for (let c=-1;c<=cols;c++){
+      const off=(r%2)*cw/2, x=c*cw+off, y=r*ch;
+      const sh = 30+Math.random()*40;
+      const g = ctx.createLinearGradient(x,y,x,y+ch);
+      g.addColorStop(0,`rgb(${30+sh*.4},${60+sh*.5},${120+sh})`);
+      g.addColorStop(1,`rgb(${15+sh*.3},${35+sh*.4},${85+sh*.7})`);
+      ctx.fillStyle=g;
+      ctx.beginPath(); ctx.moveTo(x,y); ctx.lineTo(x+cw,y);
+      ctx.lineTo(x+cw-2,y+ch-2); ctx.lineTo(x+2,y+ch-2); ctx.closePath(); ctx.fill();
+      ctx.strokeStyle='rgba(120,170,255,0.3)'; ctx.lineWidth=1; ctx.stroke();
+    }
+  }
+}, [4,5]);
+
+const woodMap = canvasTex(256, 256, (ctx,w,h)=>{
+  ctx.fillStyle='#5a3820'; ctx.fillRect(0,0,w,h);
+  for(let i=0;i<80;i++){
+    ctx.strokeStyle=`rgba(${40+Math.random()*40},${25+Math.random()*25},${10+Math.random()*15},0.5)`;
+    ctx.lineWidth=1+Math.random()*2;
+    ctx.beginPath();
+    const y=Math.random()*h;
+    ctx.moveTo(0,y); ctx.bezierCurveTo(w*.3,y+Math.random()*8-4,w*.7,y+Math.random()*8-4,w,y);
+    ctx.stroke();
+  }
+}, [2,4]);
+
+// ================= MATERIALS =================
+const MAT = {
+  stone: new THREE.MeshPhysicalMaterial({ map:stoneMap, roughness:0.92, metalness:0.05,
+    clearcoat:0.15, clearcoatRoughness:0.7, color:0xffffff }),
+  white: new THREE.MeshPhysicalMaterial({ map:stoneMap, color:0xf5f0e2, roughness:0.85,
+    metalness:0.05, clearcoat:0.25, clearcoatRoughness:0.5 }),
+  roof: new THREE.MeshPhysicalMaterial({ map:roofMap, roughness:0.55, metalness:0.25,
+    clearcoat:0.6, clearcoatRoughness:0.35 }),
+  gold: new THREE.MeshPhysicalMaterial({ color:0xd8a848, metalness:1, roughness:0.22,
+    clearcoat:0.9, clearcoatRoughness:0.1, envMapIntensity:2.5 }),
+  wood: new THREE.MeshPhysicalMaterial({ map:woodMap, roughness:0.8, metalness:0.05,
+    clearcoat:0.3, clearcoatRoughness:0.6 }),
+  glass: new THREE.MeshPhysicalMaterial({ color:0x88c8ff, roughness:0.06, metalness:0,
+    transmission:0.55, thickness:0.6, ior:1.52, transparent:true, opacity:0.95,
+    clearcoat:1, clearcoatRoughness:0.02, envMapIntensity:2.2 }),
+  water: new THREE.MeshPhysicalMaterial({ color:0x1a6a9a, roughness:0.08, metalness:0.15,
+    transmission:0.4, thickness:2.0, ior:1.33, clearcoat:1, clearcoatRoughness:0.02,
+    envMapIntensity:2.0 }),
+  grass: new THREE.MeshPhysicalMaterial({ color:0x3f7a30, roughness:1, metalness:0 }),
+  darkStone: new THREE.MeshPhysicalMaterial({ map:stoneMap, color:0x8a7a5a, roughness:0.95 }),
+};
+
+// ================= HELPERS =================
+const mk = (geo, mat, x=0,y=0,z=0) => {
+  const m = new THREE.Mesh(geo, mat);
+  m.position.set(x,y,z);
+  m.castShadow = true; m.receiveShadow = true;
+  return m;
+};
+
+// gắn userData kiểu khối + subparts để đổi màu
+function registerBlock(group, kind, matsMap) {
+  group.userData = { kind, selectable:true, matsMap };
+  group.traverse(o => { if (o.isMesh) o.userData.parentBlock = group; });
+  return group;
+}
+
+// ================= BASE WORLD =================
+// biển
+const sea = mk(new THREE.PlaneGeometry(600, 600), MAT.water, 0, 0, 0);
+sea.rotation.x = -Math.PI/2;
+sea.receiveShadow = true;
+scene.add(sea);
+
+// các đảo lớn (nền đá)
+function island(x,z,r,h,mat=MAT.stone){
+  const g = new THREE.Group();
+  const cyl = mk(new THREE.CylinderGeometry(r*0.9, r, h, 24), mat, 0, h/2, 0);
+  g.add(cyl);
+  // viền đá quanh đảo
+  const ring = mk(new THREE.CylinderGeometry(r*1.02, r*1.02, 0.6, 24), MAT.darkStone, 0, h-0.3, 0);
+  g.add(ring);
+  g.position.set(x,0,z);
+  g.receiveShadow = true;
+  scene.add(g);
+  return g;
+}
+
+// đảo trung tâm + đảo phụ
+const centerIsland = island(0, 0, 28, 4);
+const leftIsland   = island(-52, 18, 14, 3);
+const rightIsland  = island(52, -10, 14, 3);
+const backIsland   = island(0, -58, 18, 3);
+
+// vài mỏm đá nhỏ
+for (let i=0;i<8;i++){
+  island(-80+Math.random()*160, -40+Math.random()*90, 4+Math.random()*4, 1.5, MAT.darkStone);
+}
+
+// ================= BUILDERS =================
+// --- THÁP TRUNG TÂM ---
+function buildTower(){
+  const g = new THREE.Group();
+  const W=7, H=42;
+  g.add(mk(new THREE.BoxGeometry(W,H,W), MAT.stone, 0,H/2,0));
+  // trụ góc
+  for (let [dx,dz] of [[-1,-1],[-1,1],[1,-1],[1,1]])
+    g.add(mk(new THREE.BoxGeometry(1.3,H,1.3), MAT.white, dx*(W/2-.4), H/2, dz*(W/2-.4)));
+  // gờ tầng
+  for (let y=10;y<H;y+=8) g.add(mk(new THREE.BoxGeometry(W+1,0.5,W+1), MAT.white, 0,y,0));
+  // cửa sổ gothic
+  function win(y, side){
+    const w = new THREE.Group();
+    w.add(mk(new THREE.BoxGeometry(2.2,4.2,0.35), MAT.white, 0,0,0));
+    w.add(mk(new THREE.PlaneGeometry(1.6,3.4), MAT.glass, 0,-0.1,0.2));
+    const a1 = mk(new THREE.BoxGeometry(1.1,0.25,0.4), MAT.white, -0.5,2.2,0); a1.rotation.z=Math.PI/4;
+    const a2 = mk(new THREE.BoxGeometry(1.1,0.25,0.4), MAT.white, 0.5,2.2,0); a2.rotation.z=-Math.PI/4;
+    w.add(a1,a2);
+    w.position.set(0,y,0);
+    return w;
+  }
+  for (let y of [7,15,23,31]){
+    const w1 = win(y); w1.position.z = W/2+0.22; g.add(w1);
+    const w2 = win(y); w2.rotation.y = Math.PI/2; w2.position.x = W/2+0.22; w2.position.z=0; g.add(w2);
+    const w3 = win(y); w3.rotation.y = -Math.PI/2; w3.position.x = -W/2-0.22; w3.position.z=0; g.add(w3);
+  }
+  // đồng hồ / hoa hồng
+  const clock = new THREE.Group();
+  clock.add(mk(new THREE.TorusGeometry(1.8,0.22,12,48), MAT.gold, 0,0,0));
+  const face = mk(new THREE.CylinderGeometry(1.6,1.6,0.2,48), MAT.white, 0,0,-0.1);
+  face.rotation.x = Math.PI/2; clock.add(face);
+  for (let i=0;i<12;i++){
+    const a = i/12*Math.PI*2;
+    const tick = mk(new THREE.BoxGeometry(0.12,0.35,0.22), MAT.gold, Math.sin(a)*1.4, Math.cos(a)*1.4, 0.02);
+    tick.rotation.z = -a; clock.add(tick);
+  }
+  clock.add(mk(new THREE.BoxGeometry(0.14,0.9,0.1), MAT.gold, 0,0.35,0.08));
+  const mh = mk(new THREE.BoxGeometry(0.1,1.35,0.1), MAT.gold, 0.3,0.25,0.1); mh.rotation.z = -Math.PI/3;
+  clock.add(mh);
+  clock.position.set(0, 33, W/2+0.4); g.add(clock);
+
+  // chóp
+  g.add(mk(new THREE.BoxGeometry(W+1,0.6,W+1), MAT.white, 0,H+0.3,0));
+  g.add(mk(new THREE.ConeGeometry(W*0.68, 16, 8), MAT.roof, 0, H+8, 0));
+  for (let [dx,dz] of [[-1,-1],[-1,1],[1,-1],[1,1]]){
+    g.add(mk(new THREE.ConeGeometry(1.2,6,6), MAT.roof, dx*(W/2-.6), H+3.3, dz*(W/2-.6)));
+    g.add(mk(new THREE.CylinderGeometry(0.05,0.05,1.5,4), MAT.gold, dx*(W/2-.6), H+6.5, dz*(W/2-.6)));
+  }
+  g.add(mk(new THREE.CylinderGeometry(0.08,0.08,3,6), MAT.gold, 0, H+17, 0));
+  g.add(mk(new THREE.BoxGeometry(1.2,0.15,0.15), MAT.gold, 0, H+17.5, 0));
+
+  // 2 tháp phụ 2 bên
+  for (let dx of [-9, 9]){
+    const t = new THREE.Group();
+    t.add(mk(new THREE.BoxGeometry(4,28,4), MAT.stone, 0,14,0));
+    t.add(mk(new THREE.CylinderGeometry(1.4,1.4,0.3,24), MAT.gold, 0,24,2.1));
+    t.add(mk(new THREE.ConeGeometry(2.8,10,8), MAT.roof, 0,33,0));
+    t.add(mk(new THREE.CylinderGeometry(0.06,0.06,2,4), MAT.gold, 0,39,0));
+    t.position.set(dx,0,0); g.add(t);
+  }
+
+  return registerBlock(g, 'tower', {
+    stone: () => MAT.stone, white: () => MAT.white, roof: () => MAT.roof, gold: () => MAT.gold
+  });
+}
+
+// --- CUNG ĐIỆN ---
+function buildPalace(){
+  const g = new THREE.Group();
+  g.add(mk(new THREE.BoxGeometry(16,12,12), MAT.white, 0,6,0));
+  // mái dốc
+  const roof = mk(new THREE.CylinderGeometry(0.1,10,9,4), MAT.roof, 0,16.5,0);
+  roof.rotation.y = Math.PI/4; g.add(roof);
+  // cột
+  for (let dx of [-7,7]) g.add(mk(new THREE.CylinderGeometry(0.8,0.8,12,10), MAT.white, dx,6,6));
+  // cửa sổ hoa hồng
+  g.add(mk(new THREE.TorusGeometry(2.4,0.3,10,40), MAT.gold, 0,7,6.3));
+  g.add(mk(new THREE.CircleGeometry(2.2,40), MAT.glass, 0,7,6.35));
+  // cửa sổ nhỏ
+  for (let dx of [-5,5]) for (let y of [3,6,9])
+    g.add(mk(new THREE.PlaneGeometry(1.1,1.6), MAT.glass, dx,y,6.15));
+  return registerBlock(g, 'palace', {
+    white: () => MAT.white, roof: () => MAT.roof, gold: () => MAT.gold, glass: () => MAT.glass
+  });
+}
+
+// --- CẦU VÒM ---
+function buildBridge(){
+  const g = new THREE.Group();
+  const len = 20, w = 6;
+  g.add(mk(new THREE.BoxGeometry(len,0.8,w), MAT.stone, 0,3,0));
+  for (let dz of [-1,1]){
+    g.add(mk(new THREE.BoxGeometry(len,0.9,0.35), MAT.white, 0,3.85, dz*(w/2-.2)));
+    for (let i=-len/2+1;i<=len/2-1;i+=2)
+      g.add(mk(new THREE.BoxGeometry(0.4,1.1,0.4), MAT.white, i,4.15, dz*(w/2-.2)));
+  }
+  // vòm
+  const segs=16, R=w/2-0.5;
+  for (let i=0;i<segs;i++){
+    const a = i/segs*Math.PI;
+    const bx = Math.cos(a)*R, by = -Math.sin(a)*R*0.6;
+    const s = mk(new THREE.BoxGeometry(R*Math.PI/segs*1.15,0.5,w*0.85), MAT.stone, bx,3+by,0);
+    s.rotation.z = a - Math.PI/2; g.add(s);
+  }
+  return registerBlock(g, 'bridge', {
+    stone: () => MAT.stone, white: () => MAT.white
+  });
+}
+
+// --- PHÁO ĐÀI ---
+function buildFort(){
+  const g = new THREE.Group();
+  g.add(mk(new THREE.CylinderGeometry(5,6,9,12), MAT.stone, 0,4.5,0));
+  g.add(mk(new THREE.CylinderGeometry(6.2,6.2,0.8,12), MAT.white, 0,9.2,0));
+  // lỗ châu mai
+  for (let i=0;i<12;i++){
+    const a = i/12*Math.PI*2;
+    g.add(mk(new THREE.BoxGeometry(1.2,1.2,0.8), MAT.white, Math.sin(a)*5.8, 10.2, Math.cos(a)*5.8));
+  }
+  // cửa
+  g.add(mk(new THREE.BoxGeometry(2.4,3.6,0.6), MAT.wood, 0,1.8,5.9));
+  return registerBlock(g, 'fort', { stone: () => MAT.stone, white: () => MAT.white, wood: () => MAT.wood });
+}
+
+// --- NHÀ PHỐ ---
+function buildHouse(){
+  const g = new THREE.Group();
+  const w=8, d=9, h=10;
+  g.add(mk(new THREE.BoxGeometry(w,h,d), MAT.white, 0,h/2,0));
+  for (let [dx,dz] of [[-1,-1],[-1,1],[1,-1],[1,1]])
+    g.add(mk(new THREE.BoxGeometry(0.6,h,0.6), MAT.stone, dx*(w/2-.3), h/2, dz*(d/2-.3)));
+  const roof = mk(new THREE.ConeGeometry(Math.max(w,d)*0.78,4.5,4), MAT.roof, 0,h+2.25,0);
+  roof.rotation.y = Math.PI/4; g.add(roof);
+  // cửa sổ
+  for (let y=2.5;y<h-1;y+=3)
+    for (let x=-w/3;x<=w/3;x+=w/3){
+      g.add(mk(new THREE.BoxGeometry(1.1,1.8,0.2), MAT.stone, x,y,d/2+0.15));
+      g.add(mk(new THREE.PlaneGeometry(0.8,1.4), MAT.glass, x,y,d/2+0.28));
+    }
+  // ban công
+  g.add(mk(new THREE.BoxGeometry(w*0.9,0.25,1.0), MAT.stone, 0,4.5,d/2+0.5));
+  for (let i=-3;i<=3;i++)
+    g.add(mk(new THREE.CylinderGeometry(0.06,0.06,0.9,6), MAT.white, i*w/7,5.1,d/2+0.95));
+  // hoa ban công
+  for (let i=-3;i<=3;i++){
+    g.add(mk(new THREE.SphereGeometry(0.35,8,8), MAT.grass, i*w/7,5.85,d/2+0.95));
+    for (let k=0;k<3;k++){
+      const fm = new THREE.MeshPhysicalMaterial({ color: k%2?0xff88aa:0xffdd66, roughness:0.4 });
+      g.add(mk(new THREE.SphereGeometry(0.1,4,4), fm, i*w/7+(Math.random()-.5)*.3, 5.95, d/2+0.95+(Math.random()-.5)*.3));
+    }
+  }
+  return registerBlock(g, 'house', {
+    white: () => MAT.white, roof: () => MAT.roof, stone: () => MAT.stone, glass: () => MAT.glass
+  });
+}
+
+// --- ĐÀI PHUN ---
+function buildFountain(){
+  const g = new THREE.Group();
+  g.add(mk(new THREE.CylinderGeometry(5,5.5,1.2,32), MAT.white, 0,0.6,0));
+  g.add(mk(new THREE.CylinderGeometry(4.2,4.2,0.3,32), MAT.water, 0,1.25,0));
+  g.add(mk(new THREE.CylinderGeometry(1.2,1.6,2,16), MAT.white, 0,2.2,0));
+  g.add(mk(new THREE.CylinderGeometry(0.9,0.9,0.3,16), MAT.water, 0,3.3,0));
+  // tia nước (cone xanh trong)
+  for (let i=0;i<8;i++){
+    const a=i/8*Math.PI*2;
+    const jet = mk(new THREE.ConeGeometry(0.25,3.5,6), MAT.glass,
+      Math.sin(a)*1.5, 4.5, Math.cos(a)*1.5);
+    jet.rotation.x = Math.sin(a)*0.35;
+    jet.rotation.z = -Math.cos(a)*0.35;
+    g.add(jet);
+  }
+  const center = mk(new THREE.ConeGeometry(0.5,6,8), MAT.glass, 0,6,0);
+  g.add(center);
+  return registerBlock(g, 'fountain', {
+    white: () => MAT.white, water: () => MAT.water, glass: () => MAT.glass
+  });
+}
+
+// --- THUYỀN ---
+function buildBoat(){
+  const g = new THREE.Group();
+  // thân
+  const hull = mk(new THREE.SphereGeometry(2,16,12), MAT.white, 0,0.4,0);
+  hull.scale.set(1.4,0.5,3.2); g.add(hull);
+  // cabin kính
+  const cab = mk(new THREE.SphereGeometry(1.5,16,12), MAT.glass, 0,1.0,0.3);
+  cab.scale.set(1.1,0.6,2.2); g.add(cab);
+  // viền vàng
+  g.add(mk(new THREE.TorusGeometry(1.6,0.08,6,24), MAT.gold, 0,1.05,0.3));
+  // cột buồm
+  g.add(mk(new THREE.CylinderGeometry(0.06,0.06,4,6), MAT.wood, 0,3,-0.2));
+  // đèn
+  g.add(mk(new THREE.SphereGeometry(0.2,8,8), MAT.gold, 0,1.7,-2.2));
+  return registerBlock(g, 'boat', {
+    white: () => MAT.white, glass: () => MAT.glass, gold: () => MAT.gold, wood: () => MAT.wood
+  });
+}
+
+// --- CÂY ---
+function buildTree(){
+  const g = new THREE.Group();
+  g.add(mk(new THREE.CylinderGeometry(0.25,0.4,2.6,8), MAT.wood, 0,1.3,0));
+  for (let i=0;i<4;i++)
+    g.add(mk(new THREE.SphereGeometry(1.1+Math.random()*0.4,10,10), MAT.grass,
+      (Math.random()-.5)*0.6, 3.2+i*0.6, (Math.random()-.5)*0.6));
+  return registerBlock(g, 'tree', { grass: () => MAT.grass, wood: () => MAT.wood });
+}
+
+// --- KHÍ CẦU ---
+function buildAirship(){
+  const g = new THREE.Group();
+  const balloon = mk(new THREE.SphereGeometry(4,20,16), MAT.white, 0,0,0);
+  balloon.scale.set(1.4,0.9,0.9); g.add(balloon);
+  for (let dx of [-1,1]) for (let dz of [-1,1])
+    g.add(mk(new THREE.CylinderGeometry(0.05,0.05,3,4), MAT.wood, dx*1.5,-3,dz*0.8));
+  g.add(mk(new THREE.BoxGeometry(2.5,0.8,1.5), MAT.wood, 0,-4.6,0));
+  g.add(mk(new THREE.ConeGeometry(0.5,1,6), MAT.gold, 0,4.2,0));
+  return registerBlock(g, 'airship', {
+    white: () => MAT.white, wood: () => MAT.wood, gold: () => MAT.gold
+  });
+}
+
+// --- BẾN CẢNG ---
+function buildPier(){
+  const g = new THREE.Group();
+  g.add(mk(new THREE.BoxGeometry(8,0.4,3), MAT.wood, 0,0.6,0));
+  for (let dx of [-3.5,3.5]) for (let dz of [-1,1])
+    g.add(mk(new THREE.CylinderGeometry(0.2,0.2,2,6), MAT.wood, dx,0,dz));
+  // cột đèn
+  g.add(mk(new THREE.CylinderGeometry(0.08,0.08,3,6), MAT.stone, 3.5,2.4,0));
+  g.add(mk(new THREE.SphereGeometry(0.25,8,8), MAT.gold, 3.5,4,0));
+  return registerBlock(g, 'pier', { wood: () => MAT.wood, stone: () => MAT.stone, gold: () => MAT.gold });
+}
+
+// ================= PLACEMENT / INTERACTION =================
+const placed = [];
+const raycaster = new THREE.Raycaster();
+const pointer = new THREE.Vector2();
+let selected = null;
+let selectedOutline = null;
+
+function addBlock(kind, x, z, y=0, rot=0) {
+  let b;
+  switch(kind){
+    case 'tower': b = buildTower(); break;
+    case 'palace': b = buildPalace(); break;
+    case 'bridge': b = buildBridge(); break;
+    case 'fort': b = buildFort(); break;
+    case 'house': b = buildHouse(); break;
+    case 'fountain': b = buildFountain(); break;
+    case 'boat': b = buildBoat(); break;
+    case 'tree': b = buildTree(); break;
+    case 'airship': b = buildAirship(); break;
+    case 'pier': b = buildPier(); break;
+    default: return;
+  }
+  b.position.set(x, y, z);
+  b.rotation.y = rot;
+  scene.add(b);
+  placed.push(b);
+  return b;
+}
+
+function clearAll(){
+  for (const b of placed) scene.remove(b);
+  placed.length = 0;
+  selected = null;
+  hideOutline();
+  toast('Đã xóa toàn bộ khối.');
+}
+
+function hideOutline(){
+  if (selectedOutline){ scene.remove(selectedOutline); selectedOutline = null; }
+}
+
+function showOutline(obj){
+  hideOutline();
+  const box = new THREE.BoxHelper(obj, 0xffe070);
+  box.material.depthTest = false;
+  scene.add(box);
+  selectedOutline = box;
+}
+
+// click chọn khối
+function onPointerDown(e){
+  if (e.target !== renderer.domElement) return;
+  pointer.x = (e.clientX/innerWidth)*2 - 1;
+  pointer.y = -(e.clientY/innerHeight)*2 + 1;
+  raycaster.setFromCamera(pointer, camera);
+  const hits = raycaster.intersectObjects(placed, true);
+  if (hits.length){
+    const obj = hits[0].object;
+    const block = obj.userData.parentBlock || obj;
+    if (block) select(block);
+  } else {
+    // click ra ngoài bỏ chọn
+    // không bỏ chọn để bạn vẫn giữ khối khi chỉnh material, nhưng có thể bấm nút
+  }
+}
+
+function select(block){
+  selected = block;
+  showOutline(block);
+  toast(`Đã chọn: ${block.userData.kind.toUpperCase()} — dùng panel để đổi chất liệu`);
+}
+
+// ================= MATERIAL SWITCH =================
+document.querySelectorAll('#mats .mat').forEach(el => {
+  el.addEventListener('click', () => {
+    document.querySelectorAll('#mats .mat').forEach(m => m.classList.remove('active'));
+    el.classList.add('active');
+    const matKey = el.dataset.mat;
+    if (!selected){ toast('Hãy click vào một khối trước đã!'); return; }
+
+    const map = selected.userData.matsMap || {};
+    // Tìm thay thế: đổi material các mesh đang dùng material của key cũ?
+    // Cách đơn giản: đổi toàn bộ material cho các mesh "wall" gốc (trừ phần roof/gold nếu có)
+    // Mình xử lý theo kind: đổi "tường chính" của khối
+    const targetMat = getMaterialByKey(matKey);
+    if (!targetMat){ toast('Chất liệu này không có.'); return; }
+
+    // tìm mesh lớn nhất trong block làm tường chính
+    let mainMesh = null, maxVol = 0;
+    selected.traverse(o => {
+      if (o.isMesh){
+        o.geometry.computeBoundingBox();
+        const bb = o.geometry.boundingBox;
+        const vol = bb ? (bb.max.x-bb.min.x)*(bb.max.y-bb.min.y)*(bb.max.z-bb.min.z) : 0;
+        if (vol > maxVol){ maxVol = vol; mainMesh = o; }
+      }
+    });
+    if (mainMesh){
+      mainMesh.material = targetMat;
+      toast(`Đã phủ chất liệu: ${el.textContent} lên ${selected.userData.kind}`);
+    }
+  });
+});
+
+function getMaterialByKey(k){
+  switch(k){
+    case 'stone': return MAT.stone;
+    case 'white': return MAT.white;
+    case 'roof': return MAT.roof;
+    case 'gold': return MAT.gold;
+    case 'wood': return MAT.wood;
+    case 'glass': return MAT.glass;
+    default: return null;
+  }
+}
+
+// ================= BUTTON HANDLERS =================
+document.querySelectorAll('[data-build]').forEach(btn => {
+  btn.addEventListener('click', () => {
+    const kind = btn.dataset.build;
+    // đặt ngẫu nhiên quanh trung tâm, tránh chồng quá gần
+    let x, z, y=0;
+    if (kind === 'boat' || kind === 'pier'){
+      // đặt trên nước
+      x = -40 + Math.random()*80;
+      z = -30 + Math.random()*60;
+      y = 0.3;
+      // tránh đảo
+      if (Math.hypot(x, z) < 32) { x += 40; }
+    } else if (kind === 'airship'){
+      x = -40 + Math.random()*80;
+      z = -40 + Math.random()*80;
+      y = 45 + Math.random()*20;
+    } else {
+      // trên đảo trung tâm
+      const a = Math.random()*Math.PI*2;
+      const r = 8 + Math.random()*20;
+      x = Math.cos(a)*r;
+      z = Math.sin(a)*r;
+      y = 4;
+    }
+    const b = addBlock(kind, x, z, y, Math.random()*Math.PI*2);
+    select(b);
+  });
+});
+
+document.getElementById('btnReset').addEventListener('click', clearAll);
+
+// AUTO BUILD full city như ảnh
+document.getElementById('btnAuto').addEventListener('click', () => {
+  clearAll();
+  // Đảo trung tâm: tháp chính + cung điện + đài phun + nhà phố
+  addBlock('tower', 0, 0, 4, 0);
+  addBlock('palace', 10, 6, 4, -Math.PI/4);
+  addBlock('palace', -10, 6, 4, Math.PI/4);
+  addBlock('fountain', 0, 16, 4, 0);
+  addBlock('house', 18, -6, 4, Math.PI/2);
+  addBlock('house', -18, -6, 4, -Math.PI/2);
+  addBlock('house', 6, -18, 4, Math.PI);
+  addBlock('house', -6, -18, 4, Math.PI);
+  addBlock('house', 20, 10, 4, -Math.PI/2);
+  addBlock('house', -20, 10, 4, Math.PI/2);
+
+  // cầu nối đảo
+  addBlock('bridge', 28, 0, 1, Math.PI/2);
+  addBlock('bridge', -28, 0, 1, Math.PI/2);
+  addBlock('bridge', 0, -28, 1, 0);
+
+  // đảo trái
+  addBlock('house', -52, 18, 3, 0);
+  addBlock('house', -46, 24, 3, Math.PI/4);
+  addBlock('fort', -58, 12, 3, 0);
+  addBlock('tree', -48, 10, 3, 0);
+  addBlock('tree', -55, 24, 3, 0);
+
+  // đảo phải
+  addBlock('palace', 52, -10, 3, Math.PI/2);
+  addBlock('house', 46, 0, 3, 0);
+  addBlock('house', 58, -18, 3, Math.PI);
+  addBlock('tree', 60, -4, 3, 0);
+  addBlock('tree', 44, -14, 3, 0);
+
+  // đảo sau
+  addBlock('tower', 0, -58, 3, 0);
+  addBlock('house', -10, -54, 3, Math.PI/4);
+  addBlock('house', 10, -54, 3, -Math.PI/4);
+
+  // đài phun + cây rải
+  for (let i=0;i<5;i++){
+    const a = i/5*Math.PI*2;
+    addBlock('tree', Math.cos(a)*24, Math.sin(a)*24, 4, 0);
+  }
+
+  // thuyền trên nước
+  for (let i=0;i<6;i++){
+    const a = i/6*Math.PI*2 + 0.3;
+    addBlock('boat', Math.cos(a)*40, Math.sin(a)*40, 0.4, a+Math.PI/2);
+  }
+  // bến cảng quanh đảo
+  for (let i=0;i<4;i++){
+    const a = i/4*Math.PI*2 + Math.PI/4;
+    addBlock('pier', Math.cos(a)*34, Math.sin(a)*34, 0.3, a);
+  }
+  // khí cầu trên trời
+  for (let i=0;i<3;i++){
+    addBlock('airship', -30 + i*30, -20 + Math.random()*20, 48 + Math.random()*12, Math.random()*Math.PI*2);
+  }
+
+  toast('Đã dựng thành phố cảng như ảnh!');
+});
+
+// ================= SLIDERS =================
+document.getElementById('sunAngle').addEventListener('input', e => {
+  const deg = +e.target.value;
+  document.getElementById('sunVal').textContent = deg + '°';
+  const rad = deg * Math.PI/180;
+  const r = 110;
+  sun.position.set(Math.cos(rad)*r, 70 + Math.sin(rad)*30, Math.sin(rad)*r);
+});
+
+document.getElementById('sunInt').addEventListener('input', e => {
+  const v = +e.target.value;
+  document.getElementById('sunIntVal').textContent = v.toFixed(1);
+  sun.intensity = v;
+});
+
+document.getElementById('waterRough').addEventListener('input', e => {
+  const v = +e.target.value;
+  document.getElementById('waterVal').textContent = v.toFixed(2);
+  MAT.water.roughness = v;
+});
+
+document.getElementById('fogValR').addEventListener('input', e => {
+  const v = +e.target.value;
+  document.getElementById('fogVal').textContent = v.toFixed(3);
+  scene.fog.density = v;
+});
+
+// ================= TOAST =================
+let toastTimer;
+function toast(msg){
+  const t = document.getElementById('toast');
+  t.textContent = msg;
+  t.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.remove('show'), 1800);
+}
+
+// ================= POST-PROCESSING =================
+const composer = new EffectComposer(renderer);
+composer.addPass(new RenderPass(scene, camera));
+const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.45, 0.5, 0.85);
+composer.addPass(bloom);
+composer.addPass(new OutputPass());
+
+// ================= EVENTS =================
+renderer.domElement.addEventListener('pointerdown', onPointerDown);
+
+addEventListener('resize', () => {
+  camera.aspect = innerWidth/innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+  composer.setSize(innerWidth, innerHeight);
+});
+
+// ================= LOOP =================
+const clock = new THREE.Clock();
+let seaBaseY = sea.position.y;
+
+function animate(){
+  requestAnimationFrame(animate);
+  const t = clock.getElapsedTime();
+  // nước gợn nhẹ
+  sea.position.y = seaBaseY + Math.sin(t*0.5)*0.03;
+  // xoay khí cầu rất nhẹ
+  for (const b of placed){
+    if (b.userData.kind === 'airship'){
+      b.rotation.y += 0.0015;
+      b.position.y += Math.sin(t*1.3 + b.position.x)*0.002;
+    }
+    if (b.userData.kind === 'boat'){
+      b.rotation.z = Math.sin(t*1.5 + b.position.x)*0.04;
+      b.position.y = 0.4 + Math.sin(t*1.2 + b.position.z)*0.06;
+    }
+  }
+  if (selectedOutline) selectedOutline.update();
+  controls.update();
+  composer.render();
+}
+animate();
+
+// ================= START =================
+document.getElementById('btnAuto').click(); // dựng sẵn thành phố lúc mở
+</script>
+</body>
+</html>
